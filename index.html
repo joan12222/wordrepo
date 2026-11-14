@@ -389,7 +389,7 @@ body{
     <button class="btn btn-o" onclick="newVocab()">✨ 新建空白生词本</button>
     <button class="btn btn-o" onclick="openHomePull()">☁️ 从远端拉取</button>
   </div>
-  <p class="home-ver">v 2.7.0</p>
+  <p class="home-ver">v 2.9.0</p>
 </div>
 
 <!-- MAIN APP -->
@@ -606,7 +606,7 @@ body{
           <div style="font-size:32px;margin-bottom:8px">📚</div>
           <div style="font-weight:700;font-size:16px;color:var(--cp);margin-bottom:4px">词记</div>
           <div style="font-size:12px;color:var(--cm)">智能单词记忆工具</div>
-          <div style="font-size:12px;font-weight:600;color:var(--cp);margin-top:10px;padding:4px 14px;background:var(--cpbg);border-radius:20px;display:inline-block">v 2.7.0</div>
+          <div style="font-size:12px;font-weight:600;color:var(--cp);margin-top:10px;padding:4px 14px;background:var(--cpbg);border-radius:20px;display:inline-block">v 2.9.0</div>
         </div>
       </div>
     </div>
@@ -673,7 +673,7 @@ body{
 
   if('serviceWorker' in navigator){
     const sw=`
-const CACHE='wr-2.7.0';
+const CACHE='wr-2.9.0';
 const PRE=['/index.html','/pdf.min.js','/pdf.worker.min.js'];
 self.addEventListener('install',e=>e.waitUntil(
   caches.open(CACHE).then(c=>c.addAll(PRE)).then(()=>self.skipWaiting())
@@ -748,6 +748,7 @@ const S={
   dictWeek:1,       // 标记默写词时默认周数
   dictSel:new Set(),// 默写库列表多选
   dictFilter:'all', // 默写库筛选；0 为高考易错词
+  dictOrder:localStorage.getItem('wr_dictOrder')==='seq'?'seq':'rand', // 默写出题顺序：seq 按列表顺序 / rand 随机
   dictSess:null,    // 默写复习会话
   dictAddWord:null, // 待确认加入默写库的单词（配合弹窗）
   dictImportBuf:null, // OCR候选导入：待审核的条目数组 {word,meaning,page,include}
@@ -2204,6 +2205,10 @@ function renderDictScreen(){
   el.innerHTML=`${importBanner}<div class="chips">${filt}</div>
     <div class="card mt12 mb12">
       <div class="bold f14 mb8">${S.dictFilter==='all'?'全部':dictWeekLabel(S.dictFilter)} 共 ${items.length} 词${S.dictFilter===0?` · 已掌握 ${items.length-unmasteredN}`:''}</div>
+      <div class="chips" style="align-items:center"><span class="f13">出题：</span>
+        <button class="chip ${S.dictOrder==='seq'?'on':''}" onclick="setDictOrder('seq')">顺序</button>
+        <button class="chip ${S.dictOrder==='rand'?'on':''}" onclick="setDictOrder('rand')">随机</button>
+      </div>
       ${S.dictFilter===0?`
         <button class="btn btn-p btn-full" ${items.length?'':'disabled'} onclick="startDictReview()">练习全部 (${items.length})</button>
         <button class="btn btn-o btn-full mt8" ${unmasteredN?'':'disabled'} onclick="startDictUnmasteredReview()">练习未掌握 (${unmasteredN})</button>`:`
@@ -2215,6 +2220,7 @@ function renderDictScreen(){
 }
 
 function setDictF(f){S.dictFilter=f;S.dictSel.clear();renderDictScreen();}
+function setDictOrder(o){S.dictOrder=o;localStorage.setItem('wr_dictOrder',o);renderDictScreen();}
 
 function selAllDict(){
   const f=filteredDict();
@@ -2401,6 +2407,7 @@ function delDictWord(id){
 
 function buildDictQs(words){
   const qs=words.map(w=>({word:w,display:w.meaning,answer:w.word}));
+  if(S.dictOrder==='seq')return qs;
   for(let i=qs.length-1;i>0;i--){
     const j=Math.floor(Math.random()*(i+1));
     [qs[i],qs[j]]=[qs[j],qs[i]];
@@ -2482,6 +2489,7 @@ function renderDictQ(){
       <div class="f11 muted" style="text-align:center;margin-bottom:12px">
         ${ses.idx+1} / ${ses.qs.length} &nbsp;·&nbsp; ✓ ${ses.correct} &nbsp;·&nbsp; ✗ ${ses.incorrect}
       </div>
+      ${ses.idx>0?`<button id="dprev-btn" class="btn btn-sm btn-o mb8" onclick="dictPrevQ()">← 上一题（重答）</button>`:''}
       <div class="qcard">
         <div class="qtype">${dictWeekLabel(q.word.week)} · 根据释义拼写单词</div>
         <div class="qdisplay def">${esc(q.display)}</div>
@@ -2495,6 +2503,9 @@ function renderDictQ(){
         <div id="dqfb" class="fb"></div>
         ${q.word.week===0?`<button id="dictmaster-btn" class="btn btn-o btn-full mt8 hidden" data-dict-master-id="${q.word.id}" aria-pressed="${!!isMastered(q.word.id)}" onclick="toggleDictMastered('${q.word.id}')">${isMastered(q.word.id)?'✓ 已掌握 · 点击取消':'标记为已掌握'}</button>`:''}
       </div>
+      <button id="dmastnxt-btn" class="btn btn-p btn-full hidden mb8" onclick="dictMasterNext()">
+        ✓ 标记已掌握，${ses.idx+1<ses.qs.length?'下一题 →':'查看结果 →'}
+      </button>
       <button id="dnxt-btn" class="btn btn-p btn-full hidden" onclick="dictNextQ()">
         ${ses.idx+1<ses.qs.length?'下一题 →':'查看结果 →'}
       </button>
@@ -2510,18 +2521,43 @@ function submitDictAns(){
   ses.answered=true;inp.disabled=true;
   const q=ses.qs[ses.idx];
   const ok=val.toLowerCase()===q.answer.toLowerCase();
-  ses.records.push({word:q.word,yourAns:val,ok});
+  ses.records.push({word:q.word,yourAns:val,ok,qi:ses.idx});
   if(ok)ses.correct++;else ses.incorrect++;
   inp.classList.add(ok?'ok':'no');
   const fb=document.getElementById('dqfb');fb.style.display='block';
   fb.className='fb '+(ok?'ok':'no');
   fb.innerHTML=ok?'✓ 正确！':`✗ 错误！正确拼写：<strong>${esc(q.answer)}</strong>`;
-  if(q.word.week===0)document.getElementById('dictmaster-btn').classList.remove('hidden');
-  document.getElementById('dnxt-btn').classList.remove('hidden');
-  focusNextBtn('#dnxt-btn');
+  // 答对且还没掌握：主按钮是「标记已掌握，下一题」，Enter 默认走它；否则保持原来的手动标记按钮
+  const offerMaster=ok&&q.word.week===0&&!isMastered(q.word.id);
+  const nb=document.getElementById('dnxt-btn');
+  if(offerMaster){
+    document.getElementById('dmastnxt-btn').classList.remove('hidden');
+    nb.classList.replace('btn-p','btn-o');
+    nb.textContent='不标记，'+(ses.idx+1<ses.qs.length?'下一题 →':'查看结果 →');
+  }else if(q.word.week===0)document.getElementById('dictmaster-btn').classList.remove('hidden');
+  nb.classList.remove('hidden');
+  focusNextBtn(offerMaster?'#dmastnxt-btn':'#dnxt-btn');
+}
+
+function dictMasterNext(){
+  const ses=S.dictSess;
+  setMastered(ses.qs[ses.idx].word.id,true);
+  ses.records[ses.records.length-1].autoMastered=true;
+  dictNextQ();
 }
 
 function dictNextQ(){S.dictSess.idx++;renderDictQ();}
+
+// 回到上一题重答：撤销上一题（及当前已提交题）的作答记录，连带撤销「标记已掌握，下一题」打的标记
+function dictPrevQ(){
+  const ses=S.dictSess;if(!ses||ses.idx<=0)return;
+  ses.idx--;
+  ses.records.filter(r=>r.qi>=ses.idx&&r.autoMastered).forEach(r=>setMastered(r.word.id,false));
+  ses.records=ses.records.filter(r=>r.qi<ses.idx);
+  ses.correct=ses.records.filter(r=>r.ok).length;
+  ses.incorrect=ses.records.length-ses.correct;
+  renderDictQ();
+}
 
 function renderDictResult(){
   const ses=S.dictSess;
