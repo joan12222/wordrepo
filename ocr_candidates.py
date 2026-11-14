@@ -9,6 +9,7 @@
   python ocr_candidates.py build <起页> <止页>        汇总 review.json → 候选_pA-B.json + 待核_pA-B.md
   python ocr_candidates.py eval <页列表> root|v2      与标准答案对比（root=项目根目录旧候选，v2=候选v2/truth/）
   python ocr_candidates.py compare <参照.json> <待测.json>   逐页对比两份候选输出（模型对比测试用）
+  python ocr_candidates.py next [起页]              打印下一批起止页（不给起页则接在已 build 的最后一批之后）
 """
 import json, os, re, subprocess, sys, tempfile, time
 import cv2, fitz, numpy as np
@@ -689,11 +690,34 @@ def cmd_compare(args):
     print('合计：' + '，'.join(f'{k} {v}' for k, v in stats.items()))
 
 
+def cmd_next(args):
+    """打印下一批的起止页（10 页一批）。按 候选v2/ 根目录已 build 的多页批次推算；上一批有待裁决项只提示，不阻塞。"""
+    last = fitz.open(PDF).page_count
+    batches = []
+    for f in os.listdir(OUT):
+        m = re.fullmatch(r'候选_p(\d+)-(\d+)\.json', f)
+        if m and int(m[2]) > int(m[1]):
+            batches.append((int(m[1]), int(m[2])))
+    if args:
+        a = int(args[0])
+    else:
+        if not batches:
+            sys.exit('候选v2/ 下没有已 build 的批次，请指定起页：next <起页>')
+        pa, pb = max(batches, key=lambda x: x[1])
+        md = os.path.join(OUT, f'待核_p{pa}-{pb}.md')
+        if not os.path.exists(md) or '状态：完成' not in open(md, encoding='utf-8').read():
+            print(f'提示：上一批 p{pa}-{pb} 还有待裁决项（见 待核_p{pa}-{pb}.md），留待集中裁决', file=sys.stderr)
+        a = pb + 1
+    if a > last:
+        sys.exit(f'全部 {last} 页已处理完')
+    print(a, min(a + 9, last))
+
+
 if __name__ == '__main__':
-    sys.stdout.reconfigure(encoding='utf-8')
-    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')
+    cmd =sys.argv[1] if len(sys.argv) > 1 else ''
     fn = dict(extract=cmd_extract, show=cmd_show, crop=cmd_crop, build=cmd_build, eval=cmd_eval,
-              compare=cmd_compare).get(cmd)
+              compare=cmd_compare, next=cmd_next).get(cmd)
     if not fn:
         print(__doc__); sys.exit(1)
     fn(sys.argv[2:])
