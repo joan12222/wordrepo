@@ -389,7 +389,7 @@ body{
     <button class="btn btn-o" onclick="newVocab()">✨ 新建空白生词本</button>
     <button class="btn btn-o" onclick="openHomePull()">☁️ 从远端拉取</button>
   </div>
-  <p class="home-ver">v 2.9.0</p>
+  <p class="home-ver">v 2.11.0</p>
 </div>
 
 <!-- MAIN APP -->
@@ -606,7 +606,7 @@ body{
           <div style="font-size:32px;margin-bottom:8px">📚</div>
           <div style="font-weight:700;font-size:16px;color:var(--cp);margin-bottom:4px">词记</div>
           <div style="font-size:12px;color:var(--cm)">智能单词记忆工具</div>
-          <div style="font-size:12px;font-weight:600;color:var(--cp);margin-top:10px;padding:4px 14px;background:var(--cpbg);border-radius:20px;display:inline-block">v 2.9.0</div>
+          <div style="font-size:12px;font-weight:600;color:var(--cp);margin-top:10px;padding:4px 14px;background:var(--cpbg);border-radius:20px;display:inline-block">v 2.11.0</div>
         </div>
       </div>
     </div>
@@ -673,7 +673,7 @@ body{
 
   if('serviceWorker' in navigator){
     const sw=`
-const CACHE='wr-2.9.0';
+const CACHE='wr-2.11.0';
 const PRE=['/index.html','/pdf.min.js','/pdf.worker.min.js'];
 self.addEventListener('install',e=>e.waitUntil(
   caches.open(CACHE).then(c=>c.addAll(PRE)).then(()=>self.skipWaiting())
@@ -2509,6 +2509,7 @@ function renderDictQ(){
       <button id="dnxt-btn" class="btn btn-p btn-full hidden" onclick="dictNextQ()">
         ${ses.idx+1<ses.qs.length?'下一题 →':'查看结果 →'}
       </button>
+      <button id="dretry-btn" class="btn btn-o btn-full mt8 hidden" onclick="dictRetryQ()">↺ 本题重答</button>
     </div>`;
   setTimeout(()=>document.getElementById('dspell-inp')?.focus(),50);
 }
@@ -2520,13 +2521,14 @@ function submitDictAns(){
   if(!val){toast('请输入单词','err');return;}
   ses.answered=true;inp.disabled=true;
   const q=ses.qs[ses.idx];
-  const ok=val.toLowerCase()===q.answer.toLowerCase();
+  // word 里用 / 分隔多个正确拼法（如 marvellous/marvelous），答对任意一个即可
+  const ok=q.answer.split('/').some(a=>a.trim().toLowerCase()===val.toLowerCase());
   ses.records.push({word:q.word,yourAns:val,ok,qi:ses.idx});
   if(ok)ses.correct++;else ses.incorrect++;
   inp.classList.add(ok?'ok':'no');
   const fb=document.getElementById('dqfb');fb.style.display='block';
   fb.className='fb '+(ok?'ok':'no');
-  fb.innerHTML=ok?'✓ 正确！':`✗ 错误！正确拼写：<strong>${esc(q.answer)}</strong>`;
+  fb.innerHTML=ok?'✓ 正确！':`✗ 错误！正确拼写：<strong>${esc(q.answer.split('/').map(a=>a.trim()).join(' / '))}</strong>`;
   // 答对且还没掌握：主按钮是「标记已掌握，下一题」，Enter 默认走它；否则保持原来的手动标记按钮
   const offerMaster=ok&&q.word.week===0&&!isMastered(q.word.id);
   const nb=document.getElementById('dnxt-btn');
@@ -2536,6 +2538,7 @@ function submitDictAns(){
     nb.textContent='不标记，'+(ses.idx+1<ses.qs.length?'下一题 →':'查看结果 →');
   }else if(q.word.week===0)document.getElementById('dictmaster-btn').classList.remove('hidden');
   nb.classList.remove('hidden');
+  document.getElementById('dretry-btn').classList.remove('hidden');
   focusNextBtn(offerMaster?'#dmastnxt-btn':'#dnxt-btn');
 }
 
@@ -2552,11 +2555,20 @@ function dictNextQ(){S.dictSess.idx++;renderDictQ();}
 function dictPrevQ(){
   const ses=S.dictSess;if(!ses||ses.idx<=0)return;
   ses.idx--;
+  dropDictRecordsFrom(ses);
+  renderDictQ();
+}
+// 本题重答：撤销当前题已提交的记录，清空重新输入
+function dictRetryQ(){
+  const ses=S.dictSess;if(!ses)return;
+  dropDictRecordsFrom(ses);
+  renderDictQ();
+}
+function dropDictRecordsFrom(ses){
   ses.records.filter(r=>r.qi>=ses.idx&&r.autoMastered).forEach(r=>setMastered(r.word.id,false));
   ses.records=ses.records.filter(r=>r.qi<ses.idx);
   ses.correct=ses.records.filter(r=>r.ok).length;
   ses.incorrect=ses.records.length-ses.correct;
-  renderDictQ();
 }
 
 function renderDictResult(){
