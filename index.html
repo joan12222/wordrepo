@@ -320,13 +320,16 @@ body{
 
 /* DICT IMPORT REVIEW — FLOATING ADD-ROW BUTTON */
 #dictimport-fab{
-  position:fixed;bottom:calc(var(--nh)+18px);right:18px;
+  position:fixed;bottom:calc(var(--nh) + 84px);right:18px; /* 让出导入页底部的周数/确认栏 */
   width:52px;height:52px;border-radius:50%;
   background:var(--cp);color:#fff;border:none;
   font-size:22px;line-height:1;cursor:pointer;
   z-index:50;box-shadow:0 4px 16px rgba(79,70,229,.4);
   display:flex;align-items:center;justify-content:center;
 }
+/* 导入页底部固定栏：周数/讲数 + 确认导入，不随列表滚动 */
+.imp-foot{flex-shrink:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:10px 14px;background:var(--csurf);border-top:1px solid var(--cb)}
 
 /* TASK SESSION */
 .ts-prog{background:var(--cb);border-radius:99px;height:5px;margin-bottom:6px;overflow:hidden}
@@ -389,7 +392,7 @@ body{
     <button class="btn btn-o" onclick="newVocab()">✨ 新建空白生词本</button>
     <button class="btn btn-o" onclick="openHomePull()">☁️ 从远端拉取</button>
   </div>
-  <p class="home-ver">v 2.11.0</p>
+  <p class="home-ver">v 2.12.0</p>
 </div>
 
 <!-- MAIN APP -->
@@ -558,6 +561,7 @@ body{
       <div style="width:36px"></div>
     </div>
     <div class="cnt" id="dictimport-cnt"></div>
+    <div class="imp-foot" id="dictimport-foot"></div>
     <button id="dictimport-fab" onclick="addDictImportRow()" title="手动添加一条">➕</button>
   </div>
 
@@ -606,7 +610,7 @@ body{
           <div style="font-size:32px;margin-bottom:8px">📚</div>
           <div style="font-weight:700;font-size:16px;color:var(--cp);margin-bottom:4px">词记</div>
           <div style="font-size:12px;color:var(--cm)">智能单词记忆工具</div>
-          <div style="font-size:12px;font-weight:600;color:var(--cp);margin-top:10px;padding:4px 14px;background:var(--cpbg);border-radius:20px;display:inline-block">v 2.11.0</div>
+          <div style="font-size:12px;font-weight:600;color:var(--cp);margin-top:10px;padding:4px 14px;background:var(--cpbg);border-radius:20px;display:inline-block">v 2.12.0</div>
         </div>
       </div>
     </div>
@@ -673,7 +677,7 @@ body{
 
   if('serviceWorker' in navigator){
     const sw=`
-const CACHE='wr-2.11.0';
+const CACHE='wr-2.12.0';
 const PRE=['/index.html','/pdf.min.js','/pdf.worker.min.js'];
 self.addEventListener('install',e=>e.waitUntil(
   caches.open(CACHE).then(c=>c.addAll(PRE)).then(()=>self.skipWaiting())
@@ -747,6 +751,7 @@ const S={
   dict:[],          // 默写库词条 {id,word,week,meaning,addedAt}
   dictWeek:1,       // 标记默写词时默认周数
   dictSel:new Set(),// 默写库列表多选
+  dictKind:'word',  // 默写库 tab：'word' 单词（week≥0）| 'phrase' 词组（week<0）
   dictFilter:'all', // 默写库筛选；0 为高考易错词
   dictOrder:localStorage.getItem('wr_dictOrder')==='seq'?'seq':'rand', // 默写出题顺序：seq 按列表顺序 / rand 随机
   dictSess:null,    // 默写复习会话
@@ -2162,10 +2167,16 @@ function goAddDict(){
   goView('add');
 }
 
-function dictWeekLabel(week){return week===0?'高考易错词':`第${week}周`;}
+// week：正数=第N周（单词），0=高考易错词，负数=词组第N讲（-1 即第1讲）
+function dictWeekLabel(week){return week===0?'高考易错词':week<0?`第${-week}讲`:`第${week}周`;}
+// 判题比对用：忽略大小写、多余空格，弯撇号当直撇号
+function normDictAns(s){return s.trim().replace(/\s+/g,' ').replace(/[‘’]/g,"'").toLowerCase();}
+// 当前 tab（单词 / 词组）下的全部词条
+function kindDict(){return S.dict.filter(w=>S.dictKind==='phrase'?w.week<0:w.week>=0);}
 function filteredDict(){
-  return S.dictFilter==='all'?S.dict:S.dict.filter(w=>w.week===S.dictFilter);
+  return S.dictFilter==='all'?kindDict():S.dict.filter(w=>w.week===S.dictFilter);
 }
+function setDictKind(k){S.dictKind=k;S.dictFilter='all';S.dictSel.clear();renderDictScreen();}
 
 function renderDictScreen(){
   const el=document.getElementById('dict-cnt');
@@ -2180,16 +2191,22 @@ function renderDictScreen(){
         </div>
       </div>
     </div>`:'';
-  const weeks=[...new Set(S.dict.map(w=>w.week).filter(w=>w!==0))].sort((a,b)=>a-b);
+  const phrase=S.dictKind==='phrase',unit=phrase?'条':'词';
+  const kd=kindDict();
+  const kindTabs=`<div class="chips mb8">
+    <button class="chip ${phrase?'':'on'}" onclick="setDictKind('word')">单词 (${S.dict.filter(w=>w.week>=0).length})</button>
+    <button class="chip ${phrase?'on':''}" onclick="setDictKind('phrase')">词组 (${S.dict.filter(w=>w.week<0).length})</button>
+  </div>`;
+  const weeks=[...new Set(kd.map(w=>w.week).filter(w=>w!==0))].sort((a,b)=>Math.abs(a)-Math.abs(b));
   const cnt={};weeks.forEach(w=>cnt[w]=S.dict.filter(x=>x.week===w).length);
-  const filt=['all',...weeks,0].map(f=>{
-    const lbl=f==='all'?`全部 (${S.dict.length})`:`${dictWeekLabel(f)} (${f===0?S.dict.filter(x=>x.week===0).length:cnt[f]})`;
+  const filt=['all',...weeks,...(phrase?[]:[0])].map(f=>{
+    const lbl=f==='all'?`全部 (${kd.length})`:`${dictWeekLabel(f)} (${f===0?S.dict.filter(x=>x.week===0).length:cnt[f]})`;
     const fArg=f==='all'?"'all'":f;
     return `<button class="chip ${S.dictFilter===f?'on':''}" onclick="setDictF(${fArg})" oncontextmenu="return confirmDeleteDictWeek(event,${fArg})">${lbl}</button>`;
   }).join('');
   const items=filteredDict();
   const list=items.length===0
-    ?`<div class="empty"><div class="eico">🔍</div><div class="etit">无匹配单词</div></div>`
+    ?`<div class="empty"><div class="eico">🔍</div><div class="etit">无匹配${phrase?'词组':'单词'}</div></div>`
     :items.map(w=>`
       <div class="wi ${S.dictSel.has(w.id)?'sel':''}">
         <div class="wchk" onclick="toggleDictSel('${w.id}')">${S.dictSel.has(w.id)?'✓':''}</div>
@@ -2202,9 +2219,9 @@ function renderDictScreen(){
       </div>`).join('');
   const weekWrongN=S.dictFilter!=='all'?weekWrongWords(S.dictFilter).length:0;
   const unmasteredN=S.dict.filter(w=>w.week===0&&!isMastered(w.id)).length;
-  el.innerHTML=`${importBanner}<div class="chips">${filt}</div>
+  el.innerHTML=`${importBanner}${kindTabs}<div class="chips">${filt}</div>
     <div class="card mt12 mb12">
-      <div class="bold f14 mb8">${S.dictFilter==='all'?'全部':dictWeekLabel(S.dictFilter)} 共 ${items.length} 词${S.dictFilter===0?` · 已掌握 ${items.length-unmasteredN}`:''}</div>
+      <div class="bold f14 mb8">${S.dictFilter==='all'?'全部':dictWeekLabel(S.dictFilter)} 共 ${items.length} ${unit}${S.dictFilter===0?` · 已掌握 ${items.length-unmasteredN}`:''}</div>
       <div class="chips" style="align-items:center"><span class="f13">出题：</span>
         <button class="chip ${S.dictOrder==='seq'?'on':''}" onclick="setDictOrder('seq')">顺序</button>
         <button class="chip ${S.dictOrder==='rand'?'on':''}" onclick="setDictOrder('rand')">随机</button>
@@ -2233,12 +2250,12 @@ function selAllDict(){
 function confirmDeleteDictWeek(ev,f){
   ev.preventDefault();
   if(!isAdmin())return false;
-  const n=f==='all'?S.dict.length:S.dict.filter(x=>x.week===f).length;
+  const n=f==='all'?kindDict().length:S.dict.filter(x=>x.week===f).length;
   if(n===0)return false;
-  const label=f==='all'?'全部':dictWeekLabel(f);
+  const label=f==='all'?(S.dictKind==='phrase'?'全部词组':'全部单词'):dictWeekLabel(f);
   openModal(`
     <div class="mtitle">🗑️ 删除${label}默写词</div>
-    <p class="f13 muted mb16">确定删除${label}的 <strong>${n}</strong> 个词？此操作不可撤销。</p>
+    <p class="f13 muted mb16">确定删除${label}的 <strong>${n}</strong> 个${S.dictKind==='phrase'?'词组':'词'}？此操作不可撤销。</p>
     <div class="row g8">
       <button class="btn btn-s" style="flex:1" onclick="closeModal()">取消</button>
       <button class="btn btn-d" style="flex:1" onclick="doDeleteDictWeek(${f==='all'?"'all'":f})">确认删除</button>
@@ -2246,8 +2263,9 @@ function confirmDeleteDictWeek(ev,f){
   return false;
 }
 function doDeleteDictWeek(f){
-  tombstoneDict(S.dict.filter(x=>f==='all'||x.week===f).map(x=>x.id));
-  S.dict=f==='all'?[]:S.dict.filter(x=>x.week!==f);
+  const del=new Set((f==='all'?kindDict():S.dict.filter(x=>x.week===f)).map(x=>x.id));
+  tombstoneDict([...del]);
+  S.dict=S.dict.filter(x=>!del.has(x.id));
   saveDict();S.dictSel.clear();closeModal();
   if(S.dictFilter===f&&f!=='all')S.dictFilter='all';
   renderDictScreen();
@@ -2293,7 +2311,7 @@ function showDictDetail(id){
     <div class="dword">${esc(w.word)}</div>
     <div class="row rbet" style="align-items:center;margin-top:6px">
       <span class="bdg" style="background:var(--cpbg);color:var(--cp)">${dictWeekLabel(w.week)}</span>
-      <button class="btn btn-sm btn-o admin-only" onclick="editDictWeek('${id}')">修改周数</button>
+      <button class="btn btn-sm btn-o admin-only" onclick="editDictWeek('${id}')">${w.week<0?'修改讲数':'修改周数'}</button>
     </div>
     <div class="divider"></div>
     <div class="dfield"><div class="dlbl">释义</div><div class="dval">${esc(w.meaning)}</div></div>
@@ -2327,7 +2345,7 @@ function confirmEditDictWord(id){
   const w=S.dict.find(x=>x.id===id);if(!w)return;
   const word=document.getElementById('dictw-editword-inp').value.trim();
   const meaning=document.getElementById('dictw-editmeaning-inp').value.trim();
-  if(!word||/\s/.test(word)){toast('单词不能为空或含空格','err');return;}
+  if(!word||(w.week>=0&&/\s/.test(word))){toast(w.week<0?'词组不能为空':'单词不能为空或含空格','err');return;}
   if(!meaning){toast('请填写释义','err');return;}
   if(word!==w.word||meaning!==w.meaning){
     w.word=word;w.meaning=meaning;
@@ -2343,13 +2361,14 @@ function editDictWeek(id){
   if(!isAdmin())return;
   const w=S.dict.find(x=>x.id===id);if(!w)return;
   S.dictEditWeekIds=[id];
+  const ph=w.week<0;
   openModal(`
-    <div class="mtitle">📅 修改周数</div>
+    <div class="mtitle">📅 ${ph?'修改讲数':'修改周数'}</div>
     <div class="dword" style="font-size:22px;margin-bottom:12px">${esc(w.word)}</div>
     <div class="mb12">
-      <div class="dlbl">新周数</div>
-      <input type="number" min="1" class="inp" id="dictw-editweek-inp" value="${w.week||S.dictWeek}">
-      <label class="f13" style="display:block;margin-top:9px"><input type="checkbox" id="dictw-editgaokao-inp" ${w.week===0?'checked':''}> 高考易错词</label>
+      <div class="dlbl">${ph?'第几讲':'新周数'}</div>
+      <input type="number" min="1" class="inp" id="dictw-editweek-inp" value="${ph?-w.week:(w.week||S.dictWeek)}">
+      ${ph?'':`<label class="f13" style="display:block;margin-top:9px"><input type="checkbox" id="dictw-editgaokao-inp" ${w.week===0?'checked':''}> 高考易错词</label>`}
     </div>
     <div class="row g8">
       <button class="btn btn-s" style="flex:1" onclick="closeModal()">取消</button>
@@ -2363,13 +2382,14 @@ function batchEditDictWeek(){
   const n=S.dictSel.size;
   if(!n)return;
   S.dictEditWeekIds=[...S.dictSel];
+  const ph=S.dictKind==='phrase';
   openModal(`
-    <div class="mtitle">📅 修改周数</div>
-    <p class="f13 muted mb12">将选中的 <strong>${n}</strong> 个词改到第几周？</p>
+    <div class="mtitle">📅 ${ph?'修改讲数':'修改周数'}</div>
+    <p class="f13 muted mb12">将选中的 <strong>${n}</strong> 个${ph?'词组改到第几讲':'词改到第几周'}？</p>
     <div class="mb12">
-      <div class="dlbl">新周数</div>
-      <input type="number" min="1" class="inp" id="dictw-editweek-inp" value="${S.dictFilter==='all'?S.dictWeek:S.dictFilter||S.dictWeek}">
-      <label class="f13" style="display:block;margin-top:9px"><input type="checkbox" id="dictw-editgaokao-inp" ${S.dictFilter===0?'checked':''}> 高考易错词</label>
+      <div class="dlbl">${ph?'第几讲':'新周数'}</div>
+      <input type="number" min="1" class="inp" id="dictw-editweek-inp" value="${ph?(S.dictFilter==='all'?1:-S.dictFilter):(S.dictFilter==='all'?S.dictWeek:S.dictFilter||S.dictWeek)}">
+      ${ph?'':`<label class="f13" style="display:block;margin-top:9px"><input type="checkbox" id="dictw-editgaokao-inp" ${S.dictFilter===0?'checked':''}> 高考易错词</label>`}
     </div>
     <div class="row g8">
       <button class="btn btn-s" style="flex:1" onclick="closeModal()">取消</button>
@@ -2380,8 +2400,11 @@ function batchEditDictWeek(){
 
 function confirmEditDictWeek(){
   const ids=S.dictEditWeekIds;if(!ids||!ids.length)return;
-  const week=document.getElementById('dictw-editgaokao-inp').checked?0:parseInt(document.getElementById('dictw-editweek-inp').value);
-  if(week!==0&&(!week||week<1)){toast('请输入有效的周数','err');return;}
+  // 没有「高考易错词」勾选框说明是词组，存成负数（第N讲）
+  const gk=document.getElementById('dictw-editgaokao-inp');
+  const n=parseInt(document.getElementById('dictw-editweek-inp').value);
+  if(gk?.checked!==true&&(!n||n<1)){toast(gk?'请输入有效的周数':'请输入有效的讲数','err');return;}
+  const week=!gk?-n:gk.checked?0:n;
   ids.forEach(id=>{
     const w=S.dict.find(x=>x.id===id);if(!w)return;
     if(w.week===week)return;
@@ -2491,11 +2514,11 @@ function renderDictQ(){
       </div>
       ${ses.idx>0?`<button id="dprev-btn" class="btn btn-sm btn-o mb8" onclick="dictPrevQ()">← 上一题（重答）</button>`:''}
       <div class="qcard">
-        <div class="qtype">${dictWeekLabel(q.word.week)} · 根据释义拼写单词</div>
+        <div class="qtype">${dictWeekLabel(q.word.week)} · 根据释义拼写${q.word.week<0?'词组':'单词'}</div>
         <div class="qdisplay def">${esc(q.display)}</div>
-        <div class="qprompt">拼写正确的英文单词</div>
+        <div class="qprompt">拼写正确的英文${q.word.week<0?'词组':'单词'}</div>
         <div class="spell-area">
-          <input id="dspell-inp" class="spell-inp" type="text" placeholder="输入英文单词..."
+          <input id="dspell-inp" class="spell-inp" type="text" placeholder="输入英文${q.word.week<0?'词组':'单词'}..."
             autocomplete="off" autocorrect="off" spellcheck="false"
             onkeydown="if(event.key==='Enter')submitDictAns()">
           <button class="btn btn-p btn-full" style="margin-top:9px" onclick="submitDictAns()">提交</button>
@@ -2522,7 +2545,7 @@ function submitDictAns(){
   ses.answered=true;inp.disabled=true;
   const q=ses.qs[ses.idx];
   // word 里用 / 分隔多个正确拼法（如 marvellous/marvelous），答对任意一个即可
-  const ok=q.answer.split('/').some(a=>a.trim().toLowerCase()===val.toLowerCase());
+  const ok=q.answer.split('/').some(a=>normDictAns(a)===normDictAns(val));
   ses.records.push({word:q.word,yourAns:val,ok,qi:ses.idx});
   if(ok)ses.correct++;else ses.incorrect++;
   inp.classList.add(ok?'ok':'no');
@@ -2684,13 +2707,21 @@ function renderDictImportScreen(){
           <button class="btn btn-sm btn-g" onclick="selectAllDictImport(false)">全不选</button>
         </div>
       </div>
-      <div class="dlbl">导入到第几周</div>
-      <input type="number" min="1" class="inp" id="dictimport-week-inp" value="${defWeek}">
-      <label class="f13" style="display:block;margin-top:9px"><input type="checkbox" id="dictimport-gaokao-inp" ${S.dictFilter===0?'checked':''}> 导入到高考易错词</label>
     </div>
-    ${rows}
-    <button class="btn btn-p btn-full mt12 mb8" onclick="confirmDictImport()">✅ 确认导入所选</button>
-    <button class="btn btn-g btn-full" onclick="cancelDictImport()">取消</button>`;
+    ${rows}`;
+  // 周数/讲数 + 确认放在底部固定栏；勾选词条会重绘本页，已填的周数/讲数要保留
+  const foot=document.getElementById('dictimport-foot');
+  const ph=S.dictKind==='phrase';
+  const same=foot.dataset.kind===S.dictKind;
+  const wk=same?document.getElementById('dictimport-week-inp').value:(ph?(S.dictFilter<0?-S.dictFilter:1):defWeek);
+  const gk=same&&!ph?document.getElementById('dictimport-gaokao-inp').checked:S.dictFilter===0;
+  foot.dataset.kind=S.dictKind;
+  foot.innerHTML=`
+    <span class="f13">第</span>
+    <input type="number" min="1" class="inp" id="dictimport-week-inp" style="width:64px" value="${esc(String(wk))}">
+    <span class="f13">${ph?'讲（词组）':'周'}</span>
+    ${ph?'':`<label class="f13"><input type="checkbox" id="dictimport-gaokao-inp" ${gk?'checked':''}> 高考易错词</label>`}
+    <button class="btn btn-p" style="flex:1;min-width:140px" onclick="confirmDictImport()">✅ 确认导入所选 (${n})</button>`;
 }
 
 function toggleDictImportItem(i){
@@ -2739,7 +2770,9 @@ function confirmAddDictImportRow(){
 }
 
 function confirmDictImport(){
-  const week=document.getElementById('dictimport-gaokao-inp').checked?0:(parseInt(document.getElementById('dictimport-week-inp').value)||1);
+  // 词组 tab 下导入的是词组，存成负数（第N讲）
+  const n=parseInt(document.getElementById('dictimport-week-inp').value)||1;
+  const week=S.dictKind==='phrase'?-n:document.getElementById('dictimport-gaokao-inp').checked?0:n;
   const now=new Date().toISOString();
   let added=0,skipped=0,dup=0;
   const addedIds=[];
@@ -2747,9 +2780,9 @@ function confirmDictImport(){
   const have=new Set(S.dict.filter(x=>x.week===week).map(x=>key(x.word,x.meaning||'')));
   (S.dictImportBuf||[]).forEach(it=>{
     if(!it.include)return;
-    const w=(it.word||'').trim();
+    const w=(it.word||'').trim().replace(/\s+/g,' ');
     const m=(it.meaning||'').trim();
-    if(!w||w.includes(' ')||!m){skipped++;return;}
+    if(!w||(week>=0&&w.includes(' '))||!m){skipped++;return;}
     if(have.has(key(w,m))){dup++;return;}
     have.add(key(w,m));
     const id=uid();
